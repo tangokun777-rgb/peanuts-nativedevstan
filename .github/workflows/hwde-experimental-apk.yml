@@ -1,0 +1,84 @@
+name: Experimental Hyrule Warriors Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android test APK (Hyrule Warriors 1.0.1)
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check out this experimental source
+        uses: actions/checkout@v4
+        with:
+          ref: hwde-1.0.1-experimental
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install native build tools
+        run: |
+          brew install ninja cmake
+          zsh --version
+          cmake --version
+          ninja --version
+          dotnet --version
+          python3 --version
+
+      - name: Build the on-device packer stage
+        run: |
+          zsh android/ondevice/build.sh "$RUNNER_TEMP/peanuts-stage" all
+
+      - name: Build the experimental APK
+        run: |
+          cd android/app
+          ./gradlew --no-daemon \
+            -PnxGames=0100AE00096EA000 \
+            -PnxApp=hwexp \
+            -PnxVersion=0.1.1-hwde-exp \
+            -PnxPackStage="$RUNNER_TEMP/peanuts-stage/stage" \
+            assembleDebug
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          APK="android/app/out/nxnative-android-hwexp.apk"
+          if [ ! -f "$APK" ]; then
+            APK="$(find android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          fi
+          test -n "$APK" && test -f "$APK"
+          cp "$APK" dist/PeanutsNative-HWDE-1.0.1-experimental.apk
+          ls -lh dist/
+
+      - name: Upload experimental APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeanutsNative-HWDE-1.0.1-experimental
+          path: dist/PeanutsNative-HWDE-1.0.1-experimental.apk
+          if-no-files-found: error
+          retention-days: 7
